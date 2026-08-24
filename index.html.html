@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lista de Compras</title>
+<style>
+:root{font-family:Inter,system-ui,Arial,sans-serif;color:#17202a;background:#f4f7f5}
+*{box-sizing:border-box}body{margin:0}.app{max-width:900px;margin:auto;padding:24px}
+header{background:#146c43;color:#fff;border-radius:18px;padding:22px;margin-bottom:18px}
+h1{margin:0 0 5px;font-size:28px} header p{margin:0;opacity:.9}
+.card{background:#fff;border-radius:18px;padding:20px;box-shadow:0 4px 18px #0000000d;margin-bottom:18px}
+.grid{display:grid;grid-template-columns:1.2fr 1fr .7fr .7fr auto;gap:10px;align-items:end}
+label{font-size:13px;font-weight:700;display:block;margin-bottom:6px}
+input{width:100%;padding:12px;border:1px solid #d6ddd9;border-radius:10px;font-size:16px}
+button{border:0;border-radius:10px;padding:12px 15px;font-weight:700;cursor:pointer}
+.primary{background:#146c43;color:white}.secondary{background:#eaf2ed;color:#146c43}
+.danger{background:#fff0f0;color:#b42318}.scan{display:flex;gap:8px}
+#items{width:100%;border-collapse:collapse}.items th,.items td{padding:12px 8px;border-bottom:1px solid #edf0ee;text-align:left}
+.total{display:flex;justify-content:space-between;align-items:center;font-size:22px;font-weight:800;padding-top:18px}
+.empty{text-align:center;color:#718096;padding:28px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}
+#scanner{display:none;position:fixed;inset:0;background:#000c;z-index:10;padding:20px}
+#video{width:min(700px,100%);max-height:75vh;object-fit:cover;border-radius:16px;margin:auto;display:block}
+.scanner-box{max-width:760px;margin:auto;color:white;text-align:center}.close{margin-top:15px}
+@media(max-width:720px){.app{padding:12px}.grid{grid-template-columns:1fr 1fr}.grid .desc{grid-column:1/-1}.grid button{width:100%}.items th:nth-child(2),.items td:nth-child(2){display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<header><h1>🛒 Compras do Supermercado</h1><p>Adicione produtos por código de barras ou descrição.</p></header>
+
+<section class="card">
+  <div class="grid">
+    <div class="desc">
+      <label>Descrição</label>
+      <input id="desc" placeholder="Ex.: Arroz 5 kg">
+    </div>
+    <div>
+      <label>Código de barras</label>
+      <input id="barcode" inputmode="numeric" placeholder="EAN / GTIN">
+    </div>
+    <div>
+      <label>Valor unitário (R$)</label>
+      <input id="price" type="number" min="0" step="0.01" placeholder="0,00">
+    </div>
+    <div>
+      <label>Quantidade</label>
+      <input id="qty" type="number" min="0.001" step="0.001" value="1">
+    </div>
+    <button class="primary" onclick="addItem()">Adicionar</button>
+  </div>
+  <div class="actions">
+    <button class="secondary" onclick="openScanner()">📷 Ler código de barras</button>
+    <button class="secondary" onclick="focusDesc()">✍️ Digitar produto</button>
+  </div>
+</section>
+
+<section class="card">
+  <table id="items">
+    <thead><tr><th>Produto</th><th>Código</th><th>Qtd.</th><th>Unitário</th><th>Total</th><th></th></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <div id="empty" class="empty">Nenhum item adicionado.</div>
+  <div class="total"><span>Total da compra</span><span id="grand">R$ 0,00</span></div>
+  <div class="actions">
+    <button class="danger" onclick="clearAll()">Limpar compra</button>
+    <button class="primary" onclick="finish()">Finalizar compra</button>
+  </div>
+</section>
+</div>
+
+<div id="scanner">
+  <div class="scanner-box">
+    <h2>Aponte a câmera para o código de barras</h2>
+    <video id="video" autoplay playsinline></video>
+    <p id="scanStatus">Iniciando câmera...</p>
+    <button class="secondary close" onclick="closeScanner()">Fechar</button>
+  </div>
+</div>
+
+<script>
+let items=JSON.parse(localStorage.getItem('supermarket_items')||'[]');
+const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
+function save(){localStorage.setItem('supermarket_items',JSON.stringify(items))}
+function render(){
+ const tb=document.getElementById('tbody'), empty=document.getElementById('empty');
+ tb.innerHTML='';
+ let total=0;
+ items.forEach((x,i)=>{
+   const t=x.price*x.qty; total+=t;
+   const tr=document.createElement('tr');
+   tr.innerHTML=`<td>${esc(x.desc||'Produto')}</td><td>${esc(x.barcode||'—')}</td><td>${x.qty}</td><td>${money(x.price)}</td><td>${money(t)}</td><td><button class="danger" onclick="removeItem(${i})">Excluir</button></td>`;
+   tb.appendChild(tr);
+ });
+ empty.style.display=items.length?'none':'block';
+ document.getElementById('grand').textContent=money(total);
+ save();
+}
+function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]))}
+function addItem(){
+ const desc=document.getElementById('desc').value.trim(), barcode=document.getElementById('barcode').value.trim();
+ const price=parseFloat(document.getElementById('price').value), qty=parseFloat(document.getElementById('qty').value);
+ if((!desc&&!barcode)||!Number.isFinite(price)||price<0||!Number.isFinite(qty)||qty<=0){alert('Informe descrição ou código, valor unitário e quantidade.');return}
+ items.push({desc,barcode,price,qty}); render();
+ document.getElementById('desc').value='';document.getElementById('barcode').value='';document.getElementById('price').value='';document.getElementById('qty').value=1;
+ document.getElementById('desc').focus();
+}
+function removeItem(i){items.splice(i,1);render()}
+function clearAll(){if(confirm('Deseja apagar todos os itens?')){items=[];render()}}
+function focusDesc(){document.getElementById('desc').focus()}
+function finish(){
+ if(!items.length){alert('Adicione pelo menos um item.');return}
+ const total=items.reduce((s,x)=>s+x.price*x.qty,0);
+ alert('Compra finalizada!\\n\\nItens: '+items.length+'\\nTotal: '+money(total));
+}
+let stream=null, detector=null, scanning=false;
+async function openScanner(){
+ if(!('BarcodeDetector' in window)){alert('Seu navegador não oferece leitura de código de barras pela câmera. Use o campo de código de barras para digitar o número.');return}
+ document.getElementById('scanner').style.display='block';
+ try{
+  const supported=await BarcodeDetector.getSupportedFormats();
+  const formats=['ean_13','ean_8','upc_a','upc_e','code_128'].filter(x=>supported.includes(x));
+  detector=new BarcodeDetector({formats});
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
+  const v=document.getElementById('video');v.srcObject=stream;scanning=true;
+  requestAnimationFrame(scanFrame);
+ }catch(e){document.getElementById('scanStatus').textContent='Não foi possível acessar a câmera. Verifique a permissão do navegador.'}
+}
+async function scanFrame(){
+ if(!scanning)return;
+ const v=document.getElementById('video');
+ if(v.readyState>=2){
+  try{
+   const codes=await detector.detect(v);
+   if(codes.length){
+    document.getElementById('barcode').value=codes[0].rawValue;
+    closeScanner();document.getElementById('desc').focus();return;
+   }
+  }catch(e){}
+ }
+ requestAnimationFrame(scanFrame);
+}
+function closeScanner(){
+ scanning=false;
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+ document.getElementById('video').srcObject=null;
+ document.getElementById('scanner').style.display='none';
+}
+render();
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&['desc','barcode','price','qty'].includes(document.activeElement.id))addItem()});
+</script>
+</body>
+</html>
